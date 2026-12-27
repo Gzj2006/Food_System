@@ -4,18 +4,38 @@
 
 ## 当前进度
 
-第 1 天完成公开菜单服务。可以查看、搜索门店，按名称、描述或分类查询菜品。列表支持分页，隐藏下架菜品，保留售罄菜品。应用启动时加载演示数据。
+第 2 天完成 Vue 顾客端，已接通门店列表、门店详情、菜单和菜品详情接口。首页可搜索门店并筛选营业状态。菜单支持按关键词和分类筛选，标明售罄和停业状态。应用启动时加载演示数据。
 
 ## 本地运行
 
-需要 JDK 17 或更高版本。首次运行时，Maven Wrapper 会下载 Maven 和项目依赖。
+需要 JDK 17 或更高版本，以及 Node.js 20.19+ 或 22.12+。首次运行时，Maven Wrapper 会下载 Maven 和项目依赖。
+
+在项目根目录启动后端，默认端口为 8080。
 
 ```powershell
 .\mvnw.cmd verify
 .\mvnw.cmd spring-boot:run
 ```
 
-macOS 和 Linux 可以运行 `./mvnw verify` 和 `./mvnw spring-boot:run`。启动后访问 `http://localhost:8080/api/v1/stores` 查看演示门店。
+macOS 和 Linux 可以运行 `./mvnw verify` 和 `./mvnw spring-boot:run`。
+
+另开一个终端启动前端。
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+打开 [http://localhost:5173](http://localhost:5173) 浏览门店。Vite 把 `/api` 请求转发到本地 Spring Boot。运行 `npm run build` 可生成 `frontend/dist/`，然后运行 `npm run preview` 可在后端运行时预览构建结果。
+
+### 浏览验收
+
+1. 用「鲜汤」搜索，结果只剩鲜汤面馆。清除搜索并筛选「营业中」，四季茶铺从列表隐藏。
+2. 打开巷口饭铺，切换「饮品」，可查看标为「已售罄」的桂花酸梅汤。恢复全部分类后，点击鸡腿饭查看详情和 ¥18 单价。
+3. 返回门店列表并打开四季茶铺，页面显示「休息中」，仍能浏览柠檬红茶。
+
+### 查询接口
 
 | 请求 | 结果 |
 | --- | --- |
@@ -47,9 +67,12 @@ macOS 和 Linux 可以运行 `./mvnw verify` 和 `./mvnw spring-boot:run`。启�
 | 路径 | 内容 |
 | --- | --- |
 | `pom.xml` | Java 版本、Spring Boot 依赖与打包配置 |
+| `frontend/` | Vue 顾客端、Vite 配置和演示图片 |
 | `src/main/java/io/github/gzj2006/waimai/catalog` | 门店和菜品响应、查询和分页 |
 | `src/main/java/io/github/gzj2006/waimai/web` | API 错误响应 |
 | `src/main/resources/application.yml` | 应用配置 |
 | `src/test/java/io/github/gzj2006/waimai/catalog` | 门店与菜品接口测试 |
 
 课程提交前需在此页填写姓名、学号，并在实验报告中登记仓库地址。
+
+演示图片的来源、作者和许可见 [图片署名](frontend/image-credits.md)。
