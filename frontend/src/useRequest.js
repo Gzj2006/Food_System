@@ -1,17 +1,17 @@
 import { ref, shallowRef, watch } from 'vue'
 
-export function useRequest(source, load) {
+export function useRequest(source, load, { keepDataOnRetry = false } = {}) {
   const data = shallowRef(null)
   const loading = ref(true)
   const error = ref('')
   const requestVersion = ref(0)
 
-  watch([source, requestVersion], async ([input], _, onCleanup) => {
+  watch([source, requestVersion], async ([input], previous, onCleanup) => {
     const request = new AbortController()
     onCleanup(() => request.abort())
     loading.value = true
     error.value = ''
-    data.value = null
+    if (!keepDataOnRetry || input !== previous?.[0]) data.value = null
 
     try {
       const result = await load(input, request.signal)

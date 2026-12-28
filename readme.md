@@ -4,20 +4,23 @@
 
 ## 当前进度
 
-第 2 天完成 Vue 顾客端，已接通门店列表、门店详情、菜单和菜品详情接口。首页可搜索门店并筛选营业状态。菜单支持按关键词和分类筛选，标明售罄和停业状态。应用启动时加载演示数据。
+第 3 天完成顾客注册、登录、注销和按店购物车。顾客可在菜单页加购、改份数和移除菜品。同一账号重新登录可取回购物车。门店和菜品已改由 MySQL 提供，Flyway 在空库启动时建表并导入三家演示门店。
 
 ## 本地运行
 
-需要 JDK 17 或更高版本，以及 Node.js 20.19+ 或 22.12+。首次运行时，Maven Wrapper 会下载 Maven 和项目依赖。
+需要 JDK 17 或更高版本、MySQL 8.4，以及 Node.js 20.19+ 或 22.12+。首次运行时，Maven Wrapper 会下载 Maven 和项目依赖。
 
-在项目根目录启动后端，默认端口为 8080。
+在项目根目录准备数据库并启动后端，默认端口为 8080。下面以 PowerShell 7 和 Docker Compose 为例。
 
 ```powershell
-.\mvnw.cmd verify
+$env:WAIMAI_DB_PASSWORD = Read-Host '设置本地 MySQL 应用账号密码' -MaskInput
+docker compose up -d --wait mysql
 .\mvnw.cmd spring-boot:run
 ```
 
-macOS 和 Linux 可以运行 `./mvnw verify` 和 `./mvnw spring-boot:run`。
+已有 MySQL 可直接创建空数据库 `waimai`，为应用账号授权管理该库，再设置 `WAIMAI_DB_PASSWORD`。默认账号为 `waimai`，默认连接 `127.0.0.1:3306`，可通过 `WAIMAI_DB_USER` 和 `WAIMAI_DB_URL` 覆盖。自定义 JDBC URL 时保留 `connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true`。Compose 首次启动时初始化密码并保留数据卷，之后启动沿用现有 MySQL 账号密码。
+
+macOS 和 Linux 可在 shell 中设置同名环境变量，运行 `./mvnw spring-boot:run`。
 
 另开一个终端启动前端。
 
@@ -34,6 +37,8 @@ npm run dev
 1. 用「鲜汤」搜索，结果只剩鲜汤面馆。清除搜索并筛选「营业中」，四季茶铺从列表隐藏。
 2. 打开巷口饭铺，切换「饮品」，可查看标为「已售罄」的桂花酸梅汤。恢复全部分类后，点击鸡腿饭查看详情和 ¥18 单价。
 3. 返回门店列表并打开四季茶铺，页面显示「休息中」，仍能浏览柠檬红茶。
+4. 注册并登录一个顾客账号。在巷口饭铺加购两份鸡腿饭，小计显示 ¥36。到鲜汤面馆加购一份番茄鸡蛋面，返回巷口饭铺仍显示两份鸡腿饭。
+5. 注销后重新登录，能找回两家店各自的购物车。改用另一账号登录，两家店的购物车都为空。
 
 ### 查询接口
 
@@ -45,6 +50,24 @@ npm run dev
 | `GET /api/v1/dishes/42` | 鸡腿饭详情，单价 1800 分 |
 
 门店列表支持 `q` 和 `isOpen`，菜单支持 `q` 和 `category`。分页从第 1 页开始，默认每页 20 条，最多 100 条。列表返回 `items`、`total`、`page` 和 `size`。金额均以人民币分表示。参数有误或查无资源时，返回包含 `code`、`message` 和 `requestId` 的 JSON 响应。
+
+### 账号与购物车接口
+
+| 请求 | 结果 |
+| --- | --- |
+| `POST /api/v1/auth/register` | 用 `email` 和 `password` 注册顾客 |
+| `POST /api/v1/auth/login` | 返回访问令牌、到期时间和用户资料 |
+| `GET /api/v1/auth/me` | 读取当前用户资料 |
+| `POST /api/v1/auth/logout` | 撤销当前会话 |
+| `GET /api/v1/carts/{storeId}` | 查询本人在该店的购物车 |
+| `PUT /api/v1/carts/{storeId}/items/{dishId}` | 用 `{"quantity":2}` 覆盖目标份数 |
+| `DELETE /api/v1/carts/{storeId}/items/{dishId}` | 移除本人购物车行 |
+
+登录后通过 `Authorization: Bearer <token>` 调用受保护的接口。浏览器在当前标签页保留登录，服务端会话有效期为 24 小时。密码经过 PBKDF2 哈希，数据库只保存令牌摘要。购物车行由账号、门店和菜品共同定位，加购时校验库存，扣库存安排在下单阶段。
+
+### 构建验证
+
+使用单独的 MySQL 测试库，配置 `WAIMAI_DB_URL`、`WAIMAI_DB_USER` 和 `WAIMAI_DB_PASSWORD`，运行 `.\mvnw.cmd verify`。Flyway 会为测试库建表并导入演示数据，购物车测试事务结束后回滚。前端在 `frontend` 目录运行 `npm run build`。
 
 ## 七天开发计划
 
@@ -60,7 +83,7 @@ npm run dev
 | 第 6 天 · 12 月 31 日 | 补齐拒单退款、未付款自动关闭、客户日志和销售报表 | 取消和退款后库存恢复，完成订单计入报表，权限边界经过验证 |
 | 第 7 天 · 1 月 1 日 | 验证端到端流程，完善部署配置、测试与实验报告 | 有可重现的部署步骤、验收过程和截图，配置好云主机后可提供站点地址 |
 
-技术方案采用 Vue 3、Spring Boot 3 和 MySQL，计划以 Nginx 提供 HTTPS。第一天的只读演示数据在第三天替换为数据库数据。
+技术方案采用 Vue 3、Spring Boot 3 和 MySQL，计划以 Nginx 提供 HTTPS。
 
 ## 目录
 
@@ -68,10 +91,14 @@ npm run dev
 | --- | --- |
 | `pom.xml` | Java 版本、Spring Boot 依赖与打包配置 |
 | `frontend/` | Vue 顾客端、Vite 配置和演示图片 |
+| `compose.yaml` | 本地 MySQL 服务及持久化数据卷 |
 | `src/main/java/io/github/gzj2006/waimai/catalog` | 门店和菜品响应、查询和分页 |
+| `src/main/java/io/github/gzj2006/waimai/auth` | 顾客账号与会话 |
+| `src/main/java/io/github/gzj2006/waimai/cart` | 分店购物车 |
+| `src/main/resources/db/migration` | MySQL 建表和演示数据脚本 |
 | `src/main/java/io/github/gzj2006/waimai/web` | API 错误响应 |
 | `src/main/resources/application.yml` | 应用配置 |
-| `src/test/java/io/github/gzj2006/waimai/catalog` | 门店与菜品接口测试 |
+| `src/test/java/io/github/gzj2006/waimai` | 菜单、账号与购物车接口测试 |
 
 课程提交前需在此页填写姓名、学号，并在实验报告中登记仓库地址。
 

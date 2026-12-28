@@ -1,3 +1,10 @@
 spring:
   application:
     name: waimai-xitong
+  datasource:
+    url: ${WAIMAI_DB_URL:jdbc:mysql://127.0.0.1:3306/waimai?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true}
+    username: ${WAIMAI_DB_USER:waimai}
+    password: ${WAIMAI_DB_PASSWORD}
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true

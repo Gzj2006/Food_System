@@ -1,16 +1,6 @@
-async function get(path, params, signal) {
-  const query = new URLSearchParams()
-  for (const [key, value] of Object.entries(params ?? {})) {
-    if (value != null && value !== '') query.set(key, value)
-  }
-  const url = '/api/v1' + path + (query.size ? '?' + query : '')
-  const response = await fetch(url, { signal })
-  if (!response.ok) {
-    const body = await response.json().catch(() => null)
-    throw new Error(body?.message || `请求失败（${response.status}）`)
-  }
-  return response.json()
-}
+import { request } from './api.js'
+
+const get = (path, params, signal) => request(path, { params, signal })
 
 export const listStores = (params, signal) => get('/stores', params, signal)
 export const getStore = (id, signal) => get(`/stores/${id}`, null, signal)

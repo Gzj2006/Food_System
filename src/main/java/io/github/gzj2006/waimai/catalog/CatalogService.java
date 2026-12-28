@@ -2,67 +2,96 @@ package io.github.gzj2006.waimai.catalog;
 
 import io.github.gzj2006.waimai.web.ApiException;
 import java.util.List;
-import java.util.Locale;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
-
-import static io.github.gzj2006.waimai.catalog.Dish.Status.OFF_SALE;
-import static io.github.gzj2006.waimai.catalog.Dish.Status.ON_SALE;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
+@Transactional(readOnly = true)
 public class CatalogService {
-    private final List<Store> stores = List.of(
-            new Store(7, "巷口饭铺", true, 2_000, 200, 0),
-            new Store(8, "鲜汤面馆", true, 1_500, 300, 0),
-            new Store(9, "四季茶铺", false, 1_200, 200, 0)
-    );
+    private static final RowMapper<Store> STORE = (rs, row) -> new Store(
+            rs.getLong("id"), rs.getString("name"), rs.getBoolean("is_open"),
+            rs.getLong("min_order_fen"), rs.getLong("delivery_fee_fen"), rs.getLong("version"));
 
-    private final List<Dish> dishes = List.of(
-            new Dish(42, 7, "鸡腿饭", "盖饭", 1_800, 20, ON_SALE, "卤鸡腿配米饭和时蔬。", 0),
-            new Dish(43, 7, "菌菇牛肉饭", "盖饭", 2_200, 12, ON_SALE, "菌菇与牛肉片现炒。", 0),
-            new Dish(44, 7, "桂花酸梅汤", "饮品", 600, 0, ON_SALE, "当日售罄。", 0),
-            new Dish(45, 7, "红烧排骨饭", "盖饭", 2_600, 8, OFF_SALE, "暂未上架。", 0),
-            new Dish(51, 8, "番茄鸡蛋面", "汤面", 1_600, 18, ON_SALE, "番茄汤底配手工面。", 0),
-            new Dish(52, 8, "鲜肉小馄饨", "小吃", 1_200, 15, ON_SALE, "薄皮鲜肉馅。", 0),
-            new Dish(61, 9, "柠檬红茶", "饮品", 1_200, 10, ON_SALE, "冷泡红茶加鲜柠檬。", 0)
-    );
+    private static final RowMapper<Dish> DISH = (rs, row) -> new Dish(
+            rs.getLong("id"), rs.getLong("store_id"), rs.getString("name"), rs.getString("category"),
+            rs.getLong("price_fen"), rs.getInt("stock"), Dish.Status.valueOf(rs.getString("status")),
+            rs.getString("description"), rs.getLong("version"));
+
+    private final JdbcClient db;
+
+    public CatalogService(JdbcClient db) {
+        this.db = db;
+    }
 
     public Page<Store> listStores(String query, Boolean open, long page, int size) {
-        String keyword = normalize(query);
-        List<Store> matches = stores.stream()
-                .filter(store -> open == null || store.isOpen() == open)
-                .filter(store -> normalize(store.name()).contains(keyword))
-                .toList();
-        return Page.of(matches, page, size);
+        var params = new MapSqlParameterSource()
+                .addValue("keyword", contains(query));
+        String where = " FROM stores WHERE LOWER(name) LIKE LOWER(:keyword) ESCAPE '!'";
+        if (open != null) {
+            where += " AND is_open = :open";
+            params.addValue("open", open);
+        }
+        return page(where, params, page, size, STORE);
     }
 
     public Store getStore(long id) {
-        return stores.stream()
-                .filter(store -> store.id() == id)
-                .findFirst()
-                .orElseThrow(() -> ApiException.notFound("门店不存在"));
+        return findStore(id, "");
+    }
+
+    // Hold a shared lock while a cart write checks the current store and dish.
+    public Store readStoreForCartWrite(long id) {
+        return findStore(id, " FOR SHARE");
+    }
+
+    private Store findStore(long id, String lock) {
+        return db.sql("SELECT * FROM stores WHERE id = :id" + lock).param("id", id)
+                .query(STORE).optional().orElseThrow(() -> ApiException.notFound("门店不存在"));
     }
 
     public Page<Dish> listDishes(long storeId, String query, String category, long page, int size) {
         getStore(storeId);
-        String keyword = normalize(query);
-        String categoryFilter = normalize(category);
-        List<Dish> matches = dishes.stream()
-                .filter(dish -> dish.storeId() == storeId && dish.status() == ON_SALE)
-                .filter(dish -> categoryFilter.isEmpty() || normalize(dish.category()).equals(categoryFilter))
-                .filter(dish -> normalize(dish.name()).contains(keyword)
-                        || normalize(dish.description()).contains(keyword))
-                .toList();
-        return Page.of(matches, page, size);
+        var params = new MapSqlParameterSource()
+                .addValue("storeId", storeId).addValue("keyword", contains(query));
+        String where = """
+                 FROM dishes WHERE store_id = :storeId AND status = 'ON_SALE' AND deleted_at IS NULL
+                 AND (LOWER(name) LIKE LOWER(:keyword) ESCAPE '!' OR LOWER(description) LIKE LOWER(:keyword) ESCAPE '!')
+                """;
+        if (category != null && !category.isBlank()) {
+            where += " AND LOWER(category) = LOWER(:category)";
+            params.addValue("category", category.strip());
+        }
+        return page(where, params, page, size, DISH);
     }
 
     public Dish getDish(long id) {
-        return dishes.stream()
-                .filter(dish -> dish.id() == id && dish.status() == ON_SALE)
-                .findFirst()
+        return db.sql("SELECT * FROM dishes WHERE id = :id AND status = 'ON_SALE' AND deleted_at IS NULL")
+                .param("id", id).query(DISH).optional()
                 .orElseThrow(() -> ApiException.notFound("菜品不存在或已下架"));
     }
 
-    private static String normalize(String value) {
-        return value == null ? "" : value.strip().toLowerCase(Locale.ROOT);
+    public Dish readDishForCartWrite(long id) {
+        return db.sql("SELECT * FROM dishes WHERE id = :id AND deleted_at IS NULL FOR SHARE")
+                .param("id", id).query(DISH).optional()
+                .orElseThrow(() -> ApiException.notFound("菜品不存在"));
+    }
+
+    private <T> Page<T> page(String where, MapSqlParameterSource params,
+                             long page, int size, RowMapper<T> mapper) {
+        long total = db.sql("SELECT COUNT(*)" + where).paramSource(params).query(Long.class).single();
+        if (total == 0 || page - 1 > (total - 1) / size) {
+            return new Page<>(List.of(), total, page, size);
+        }
+        var items = db.sql("SELECT *" + where + " ORDER BY id LIMIT :size OFFSET :offset")
+                .paramSource(params.addValue("size", size).addValue("offset", (page - 1) * size))
+                .query(mapper).list();
+        return new Page<>(items, total, page, size);
+    }
+
+    private static String contains(String query) {
+        return "%" + (query == null ? "" : query.strip().replace("!", "!!")
+                .replace("%", "!%").replace("_", "!_")) + "%";
     }
 }
