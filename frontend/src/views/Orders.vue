@@ -32,7 +32,7 @@ async function change(action) {
   notice.value = ''
   try {
     await customerRequest('/orders/' + input.id + '/' + action, { method: 'POST' })
-    if (context.value === input) notice.value = action === 'pay' ? '模拟付款成功，等待商家接单。' : '订单已取消，库存已恢复。'
+    if (context.value === input) notice.value = action === 'pay' ? '模拟付款成功，等待商家接单。' : action === 'confirm' ? '已确认收餐，感谢惠顾。' : '订单已取消，库存已恢复。'
   } catch (failure) {
     if (context.value === input) notice.value = failure.status ? failure.message : '网络异常，请刷新确认订单状态。'
   } finally {
@@ -87,12 +87,15 @@ async function change(action) {
             </div>
           </template>
           <small v-for="payment in data.payments" :key="payment.paymentNo">模拟付款流水 {{ payment.paymentNo }}</small>
+          <button v-if="data.state === 'DELIVERED'" class="primary-button" :disabled="busy" @click="change('confirm')">确认已收到餐品</button>
         </article>
         <article class="order-card">
           <h3>收餐信息</h3>
           <p>{{ data.shipping.recipient }} · {{ data.shipping.phone }}</p>
           <p>{{ data.shipping.address }}</p>
           <p v-if="data.note">备注 · {{ data.note }}</p>
+          <p v-if="data.delivery">配送员 {{ data.delivery.courierName }} · {{ data.delivery.courierPhone }}</p>
+          <p v-if="data.rejectReason">拒单原因 · {{ data.rejectReason }}</p>
         </article>
         <article class="order-card">
           <h3>订单进度</h3>

@@ -1,6 +1,19 @@
 spring:
   application:
     name: waimai-xitong
+  mail:
+    host: ${WAIMAI_SMTP_HOST:127.0.0.1}
+    port: ${WAIMAI_SMTP_PORT:587}
+    username: ${WAIMAI_SMTP_USER:}
+    password: ${WAIMAI_SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${WAIMAI_SMTP_AUTH:true}
+      mail.smtp.starttls.enable: ${WAIMAI_SMTP_TLS:true}
+      mail.smtp.starttls.required: ${WAIMAI_SMTP_TLS:true}
+      mail.smtp.ssl.enable: ${WAIMAI_SMTP_SSL:false}
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
   datasource:
     url: ${WAIMAI_DB_URL:jdbc:mysql://127.0.0.1:3306/waimai?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true}
     username: ${WAIMAI_DB_USER:waimai}
@@ -11,3 +24,8 @@ spring:
     deserialization:
       accept-float-as-int: false
       fail-on-unknown-properties: true
+waimai:
+  public-url: ${WAIMAI_PUBLIC_URL:http://localhost:5173}
+  mail:
+    mode: ${WAIMAI_MAIL_MODE:preview}
+    from: ${WAIMAI_MAIL_FROM:no-reply@example.test}

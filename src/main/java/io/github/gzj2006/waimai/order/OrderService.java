@@ -26,16 +26,17 @@ public class OrderService {
     public record Brief(long id, String orderNo, long storeId, String storeName, State state,
                         long subtotalFen, long deliveryFeeFen, long totalFen, Instant createdAt, Instant expiresAt) {}
     public record Item(long dishId, String name, long priceFen, int quantity) {}
-    public record Event(String state, String actor, Instant at) {}
+    public record Event(String state, String actor, Instant at, String reason) {}
     public record Payment(long orderId, String paymentNo, String kind, long amountFen, Instant succeededAt) {}
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Detail(@JsonUnwrapped Brief brief, Checkout.Shipping shipping, String note,
-                         Instant paidAt, List<Item> items, List<Event> events, List<Payment> payments) {}
+                         Instant paidAt, List<Item> items, List<Event> events, List<Payment> payments,
+                         FulfillmentService.Delivery delivery, Instant completedAt, String rejectReason) {}
     public record Placed(boolean created, Detail order) {}
     private record Existing(long id, byte[] hash) {}
     private record AddressedOrder(Brief brief, Checkout.Shipping shipping, String note, Instant paidAt) {}
 
-    private static final RowMapper<Brief> BRIEF = (rs, row) -> new Brief(
+    public static final RowMapper<Brief> BRIEF = (rs, row) -> new Brief(
             rs.getLong("id"), rs.getString("order_no"), rs.getLong("store_id"), rs.getString("store_name"),
             State.valueOf(rs.getString("state")), rs.getLong("subtotal_fen"), rs.getLong("delivery_fee_fen"),
             rs.getLong("total_fen"), rs.getTimestamp("created_at").toInstant(), rs.getTimestamp("expires_at").toInstant());
@@ -175,8 +176,11 @@ public class OrderService {
         var order = find(user, id, false);
         var events = db.sql("SELECT * FROM order_events WHERE order_id = ? ORDER BY id").param(id)
                 .query((rs, i) -> new Event(rs.getString("state"), rs.getString("actor"),
-                        rs.getTimestamp("occurred_at").toInstant())).list();
-        return new Detail(order.brief(), order.shipping(), order.note(), order.paidAt(), items(id), events, payments(id));
+                        rs.getTimestamp("occurred_at").toInstant(), rs.getString("reason"))).list();
+        return db.sql("SELECT courier_name,courier_phone,completed_at,reject_reason FROM orders WHERE id=?").param(id)
+                .query((r,n) -> new Detail(order.brief(), order.shipping(), order.note(), order.paidAt(), items(id), events, payments(id),
+                        r.getString(1)==null ? null : new FulfillmentService.Delivery(r.getString(1),r.getString(2)),
+                        r.getTimestamp(3)==null ? null : r.getTimestamp(3).toInstant(),r.getString(4))).single();
     }
 
     @Transactional
@@ -204,11 +208,16 @@ public class OrderService {
         if (state == State.CANCELLED) return detail(user, id);
         if (state != State.PENDING_PAYMENT) throw conflict("NOT_CANCELLABLE", "仅待付款订单可以取消");
         db.sql("UPDATE orders SET state = 'CANCELLED' WHERE id = ?").param(id).update();
+        restock(id);
+        event(id, State.CANCELLED);
+        return detail(user, id);
+    }
+
+    // Caller holds the order lock and changes its state in the same transaction.
+    public void restock(long id) {
         for (Item item : items(id)) {
             db.sql("UPDATE dishes SET stock = stock + ?, version = version + 1 WHERE id = ?")
                     .params(item.quantity(), item.dishId()).update();
         }
-        event(id, State.CANCELLED);
-        return detail(user, id);
     }
 }

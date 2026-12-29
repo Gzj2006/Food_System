@@ -13,10 +13,12 @@ import org.springframework.web.bind.annotation.*;
 public class OrderController {
     private final AuthService auth;
     private final OrderService orders;
+    private final FulfillmentService fulfillment;
 
-    public OrderController(AuthService auth, OrderService orders) {
+    public OrderController(AuthService auth, OrderService orders, FulfillmentService fulfillment) {
         this.auth = auth;
         this.orders = orders;
+        this.fulfillment = fulfillment;
     }
 
     private long customer(HttpServletRequest request) {
@@ -58,5 +60,10 @@ public class OrderController {
     @PostMapping("/{id}/cancel")
     public ResponseEntity<?> cancel(HttpServletRequest request, @PathVariable long id) {
         return result(200, orders.cancel(customer(request), id));
+    }
+
+    @PostMapping("/{id}/confirm")
+    public ResponseEntity<?> confirm(HttpServletRequest request, @PathVariable long id) {
+        return result(200, fulfillment.confirm(customer(request), id));
     }
 }
