@@ -222,8 +222,19 @@ button, a, input { -webkit-tap-highlight-color: transparent; }
   .dish-price { font-size: 16px; }
   .footer { font-size: 12px; }
 }
-@media (max-width: 365px) {
+.checkout { padding-top: 14px; border-top: 1px solid var(--line); }
+.cart-line input { accent-color: var(--accent); margin: 0 6px 0 0; }
+.orders { display: grid; gap: 16px; max-width: 680px; margin: 32px auto; overflow-wrap: anywhere; }
+.order-card { display: grid; gap: 13px; padding: clamp(14px, 4vw, 24px); background: var(--paper); border: 1px solid var(--line); border-radius: 16px; }
+a.order-card:hover { border-color: var(--accent); }
+.order-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.order-row b { background: #faede6; color: var(--accent); padding: 5px 10px; border-radius: 9px; font-size: 14px; }
+.orders small { color: var(--muted); }
+@media (max-width: 500px) {
   .account-email { display: none; }
+  .header-inner { flex-wrap: wrap; }
+  .header-nav { gap: 0; }
+  .header-nav .nav-link { padding-inline: 5px; font-size: 13px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }

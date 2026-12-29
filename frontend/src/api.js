@@ -1,10 +1,11 @@
-export async function request(path, { method = 'GET', data, params, signal, token } = {}) {
+export async function request(path, { method = 'GET', data, params, signal, token, requestKey } = {}) {
   const query = new URLSearchParams()
   for (const [key, value] of Object.entries(params ?? {})) {
     if (value != null && value !== '') query.set(key, value)
   }
   const url = '/api/v1' + path + (query.size ? '?' + query : '')
   const headers = {}
+  if (requestKey) headers['Idempotency-Key'] = requestKey
   if (token) headers.Authorization = `Bearer ${token}`
   if (data !== undefined) headers['Content-Type'] = 'application/json'
   const response = await fetch(url, {

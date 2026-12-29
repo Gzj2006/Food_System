@@ -140,7 +140,7 @@ function canAdd(dish) {
           </ul>
         </RequestState>
       </section>
-      <CartPanel :cart="cart" :store="data.store" :loading="loadingCart" :error="cartError"
+      <CartPanel :key="currentUser?.id + ':' + id" :cart="cart" :store="data.store" :loading="loadingCart" :error="cartError"
         :mutation-error="mutationError" :busy="savingCart" @retry="refreshCart" @quantity="updateCart"
         @remove="updateCart($event, 0)" />
     </div>

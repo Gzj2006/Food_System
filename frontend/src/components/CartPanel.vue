@@ -1,10 +1,12 @@
 <script setup>
 import { Minus, Plus, ShoppingBag, Trash2 } from '@lucide/vue'
+import { computed, ref } from 'vue'
 import { accountDialogOpen, accountLoading, currentUser } from '../account.js'
+import CheckoutForm from './CheckoutForm.vue'
 import { yuan } from '../catalog.js'
 import RequestState from './RequestState.vue'
 
-defineProps({
+const props = defineProps({
   cart: Object,
   store: Object,
   loading: Boolean,
@@ -13,6 +15,9 @@ defineProps({
   busy: Boolean,
 })
 defineEmits(['quantity', 'remove', 'retry'])
+const excluded = ref([])
+const selected = computed(() => props.cart.items.filter(line => line.available && !excluded.value.includes(line.dishId)))
+const subtotal = computed(() => selected.value.reduce((sum, line) => sum + line.priceFen * line.quantity, 0))
 </script>
 
 <template>
@@ -32,7 +37,11 @@ defineEmits(['quantity', 'remove', 'retry'])
           <ul class="cart-items">
             <li v-for="line in cart.items" :key="line.dishId" class="cart-line">
               <div>
-                <strong>{{ line.name }}</strong>
+                <label><input type="checkbox" :checked="line.available && !excluded.includes(line.dishId)"
+                  :disabled="!line.available || loading || busy"
+                  @change="$event.target.checked ? excluded = excluded.filter(id => id !== line.dishId) : excluded.push(line.dishId)">
+                  <strong>{{ line.name }}</strong>
+                </label>
                 <p v-if="!line.available" class="inline-error">暂不可结算</p>
                 <p v-else class="muted">{{ yuan(line.priceFen * line.quantity) }}</p>
               </div>
@@ -50,12 +59,14 @@ defineEmits(['quantity', 'remove', 'retry'])
             </li>
           </ul>
           <dl class="cart-totals" aria-live="polite">
-            <div><dt>餐费小计</dt><dd>{{ yuan(cart.subtotalFen) }}</dd></div>
+            <div><dt>餐费小计</dt><dd>{{ yuan(subtotal) }}</dd></div>
             <div><dt>配送费</dt><dd>{{ yuan(cart.deliveryFeeFen) }}</dd></div>
           </dl>
-          <p v-if="store.isOpen && cart.subtotalFen < cart.minOrderFen" class="muted">
-            还差 {{ yuan(cart.minOrderFen - cart.subtotalFen) }} 起送
+          <p v-if="store.isOpen && subtotal < cart.minOrderFen" class="muted">
+            还差 {{ yuan(cart.minOrderFen - subtotal) }} 起送
           </p>
+          <CheckoutForm v-if="selected.length && subtotal >= cart.minOrderFen"
+            :cart="cart" :selected="selected" :subtotal="subtotal" :disabled="loading || busy" @refresh="$emit('retry')" />
         </template>
       </RequestState>
     </template>

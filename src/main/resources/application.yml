@@ -6,5 +6,8 @@ spring:
     username: ${WAIMAI_DB_USER:waimai}
     password: ${WAIMAI_DB_PASSWORD}
   jackson:
+    mapper:
+      allow-coercion-of-scalars: false
     deserialization:
+      accept-float-as-int: false
       fail-on-unknown-properties: true
