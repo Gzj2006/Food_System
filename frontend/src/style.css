@@ -10,6 +10,16 @@
   --paper: #fffdfa;
 }
 
+.workspace { display: grid; gap: 22px; margin: 34px auto; }
+.workspace-tabs, .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.toolbar input, .toolbar select, .account-form select, .account-form textarea { min-width: 0; max-width: 100%; font: inherit; color: inherit; background: white; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 14px; }
+.table-wrap { max-width: 100%; overflow: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+table { border-collapse: collapse; width: 100%; text-align: left; font-size: 14px; }
+th, td { padding: 14px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { background: #f1e9df; }
+.block { display: block; }
+
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; min-width: 320px; }
 a { color: inherit; text-decoration: none; }

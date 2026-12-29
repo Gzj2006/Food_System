@@ -53,8 +53,8 @@ export async function signOut() {
   accountNotice.value = ''
 }
 
-export async function customerRequest(path, options) {
-  const token = customerToken.value
+export async function roleRequest(path, options) {
+  const token = accessToken.value
   try {
     return await request(path, { ...options, token })
   } catch (error) {
@@ -65,3 +65,5 @@ export async function customerRequest(path, options) {
     throw error
   }
 }
+
+export const customerRequest = roleRequest

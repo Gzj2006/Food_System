@@ -71,6 +71,12 @@ public class AuthService {
         return user;
     }
 
+    public Account requireRole(String authorization, Account.Role role) {
+        Account user = requireUser(authorization);
+        if (user.role() != role) throw ApiException.forbidden("当前账号无权进行此操作");
+        return user;
+    }
+
     @Transactional
     public void logout(String authorization) {
         byte[] hash = tokenHash(authorization);

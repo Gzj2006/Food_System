@@ -4,11 +4,13 @@ import App from './App.vue'
 import StoreDirectory from './views/StoreDirectory.vue'
 import StoreMenu from './views/StoreMenu.vue'
 import Orders from './views/Orders.vue'
+import Merchant from './views/Merchant.vue'
 import './style.css'
 
 const router = createRouter({
   history: createWebHistory(),
   routes: [
+    { path: '/merchant', component: Merchant },
     { path: '/orders/:id(\\d+)?', name: 'orders', component: Orders },
     { path: '/', name: 'stores', component: StoreDirectory },
     { path: '/stores/:storeId(\\d+)', name: 'menu', component: StoreMenu },

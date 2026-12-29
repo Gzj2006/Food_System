@@ -35,6 +35,7 @@ async function logout() {
           <span>浏览门店</span>
         </RouterLink>
         <RouterLink v-if="currentUser?.role === 'CUSTOMER'" class="nav-link" to="/orders">我的订单</RouterLink>
+        <RouterLink v-if="currentUser?.role === 'MERCHANT'" class="nav-link" to="/merchant">商家工作台</RouterLink>
         <span v-if="currentUser" class="account-email" :title="currentUser.email">{{ currentUser.email }}</span>
         <button v-if="currentUser" type="button" class="nav-link" :disabled="signingOut" @click="logout">注销</button>
         <button v-else type="button" class="nav-link" :disabled="accountLoading" @click="accountDialogOpen = true">
