@@ -11,6 +11,9 @@ release="/opt/waimai/releases/$(date -u +%Y%m%dT%H%M%SZ)-$$"
 install -d -m 755 "$release/web"
 install -o root -g waimai -m 640 "$bundle/app.jar" "$release/app.jar"
 cp -R "$bundle/web/." "$release/web/"
+# The administrator may use umask 077. Nginx must be able to read public static files.
+find "$release/web" -type d -exec chmod 755 {} +
+find "$release/web" -type f -exec chmod 644 {} +
 install -m 644 "$bundle/deploy/waimai.service" /etc/systemd/system/waimai.service
 # Keep the previous release available for investigation. Schema migrations are forward-only.
 previous=$(readlink -f /opt/waimai/current || true)
@@ -46,5 +49,11 @@ fi
 ln -sfn /etc/nginx/sites-available/waimai /etc/nginx/sites-enabled/waimai
 nginx -t
 systemctl reload nginx
-curl -fsS http://127.0.0.1:8081/api/v1/health
+proxy_healthy=0
+for attempt in {1..15}; do
+    if curl -fsS http://127.0.0.1:8081/api/v1/health >/dev/null; then proxy_healthy=1; break; fi
+    sleep 1
+done
+[[ $proxy_healthy -eq 1 ]]
+curl -fsS http://127.0.0.1:8081/ >/dev/null
 printf '\n%s\n' '应用与 Nginx 已通过本机检查。公网入口仍需按部署方案配置。'
