@@ -44,11 +44,13 @@ public class OrderService {
     private final JdbcClient db;
     private final CatalogService catalog;
     private final ObjectMapper json;
+    private final io.github.gzj2006.waimai.admin.ActivityService activities;
 
-    public OrderService(JdbcClient db, CatalogService catalog, ObjectMapper json) {
+    public OrderService(JdbcClient db, CatalogService catalog, ObjectMapper json, io.github.gzj2006.waimai.admin.ActivityService activities) {
         this.db = db;
         this.catalog = catalog;
         this.json = json;
+        this.activities = activities;
     }
 
     private byte[] digest(Checkout input) {
@@ -199,6 +201,7 @@ public class OrderService {
                 SELECT id, ?, 'PAY', total_fen, paid_at FROM orders WHERE id = ?
                 """).params(UUID.randomUUID().toString(), id).update();
         event(id, State.PAID);
+        activities.purchase(id);
         return payments(id).get(0);
     }
 

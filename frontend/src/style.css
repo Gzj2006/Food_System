@@ -19,6 +19,10 @@ table { border-collapse: collapse; width: 100%; text-align: left; font-size: 14p
 th, td { padding: 14px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 th { background: #f1e9df; }
 .block { display: block; }
+.sales-day { display: grid; grid-template-columns: 100px minmax(20px,1fr) 90px; gap: 10px; align-items: center; font-size: 13px; }
+.sales-day b { text-align: right; }
+.sales-track { height: 10px; border-radius: 6px; background: #f1e9df; overflow: hidden; }
+.sales-track > div { height: 100%; background: var(--accent); border-radius: inherit; }
 
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; min-width: 320px; }

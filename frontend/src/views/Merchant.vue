@@ -57,7 +57,7 @@ function saveStore() {
 <template>
   <section v-if="currentUser?.role === 'MERCHANT'" class="workspace">
     <div class="order-row"><div><p class="muted">商家工作台</p><h1>{{ data?.store.name || '本店经营' }}</h1></div>
-      <RouterLink class="light-button" to="/merchant/orders">处理订单 →</RouterLink></div>
+      <div class="toolbar"><RouterLink class="light-button" to="/merchant/reports">销售报表</RouterLink><RouterLink class="light-button" to="/merchant/orders">处理订单 →</RouterLink></div></div>
     <div class="workspace-tabs"><button class="light-button" @click="tab = 'menu'">菜品管理</button>
       <button class="light-button" @click="tab = 'settings'">营业设置</button></div>
     <p v-if="notice" role="status">{{ notice }}</p>

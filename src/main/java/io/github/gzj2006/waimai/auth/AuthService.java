@@ -42,7 +42,7 @@ public class AuthService {
 
     @Transactional
     public Session login(Credentials input) {
-        var stored = db.sql("SELECT * FROM users WHERE email = :email").param("email", input.email())
+        var stored = db.sql("SELECT * FROM users WHERE email = :email FOR SHARE").param("email", input.email())
                 .query((rs, row) -> new StoredAccount(account(rs), rs.getString("password_hash"))).optional();
         String hash = stored.map(StoredAccount::passwordHash).orElse(dummyPasswordHash);
         if (!passwords.matches(input.password(), hash) || stored.isEmpty()) {

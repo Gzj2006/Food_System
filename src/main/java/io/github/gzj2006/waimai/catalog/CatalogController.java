@@ -11,9 +11,14 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1")
 public class CatalogController {
     private final CatalogService catalog;
+    private final io.github.gzj2006.waimai.auth.AuthService auth;
+    private final io.github.gzj2006.waimai.admin.ActivityService activities;
 
-    public CatalogController(CatalogService catalog) {
+    public CatalogController(CatalogService catalog, io.github.gzj2006.waimai.auth.AuthService auth,
+                             io.github.gzj2006.waimai.admin.ActivityService activities) {
         this.catalog = catalog;
+        this.auth = auth;
+        this.activities = activities;
     }
 
     @GetMapping("/stores")
@@ -50,9 +55,12 @@ public class CatalogController {
     }
 
     @GetMapping("/dishes/{id}")
-    public Dish getDish(@PathVariable long id) {
+    public Dish getDish(@PathVariable long id, @org.springframework.web.bind.annotation.RequestHeader(value="Authorization",required=false) String authorization) {
         requirePositiveId(id);
-        return catalog.getDish(id);
+        var user = authorization == null ? null : auth.requireUser(authorization);
+        var dish = catalog.getDish(id);
+        if (user != null && user.role() == io.github.gzj2006.waimai.auth.Account.Role.CUSTOMER) activities.view(user.id(),id);
+        return dish;
     }
 
     private static void requireValidPage(long page, int size) {
