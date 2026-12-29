@@ -1,0 +1,29 @@
+[Unit]
+Description=外卖系统
+After=network.target mysql.service
+Wants=mysql.service
+
+[Service]
+Type=simple
+User=waimai
+Group=waimai
+WorkingDirectory=/var/lib/waimai
+Environment=SPRING_PROFILES_ACTIVE=prod
+EnvironmentFile=/etc/waimai/waimai.env
+EnvironmentFile=-/etc/default/waimai-jvm
+ExecStart=/usr/bin/java -Xms64m -Xmx384m -XX:+UseSerialGC -jar /opt/waimai/current/app.jar
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+SuccessExitStatus=143
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/waimai
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

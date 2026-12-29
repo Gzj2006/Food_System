@@ -1,0 +1,2525 @@
+openapi: 3.0.3
+info:
+  title: 外卖点餐与配送网站接口
+  version: 1.0.0
+  description: 课程实验的接口设计。多门店、单店结算，商家自行配送。所有金额以人民币分表示，时间戳包含时区。仅模拟收退款。顾客端按顾客 ID、商家端按所属门店过滤。列表从第 1 页起，size
+    默认 20，最多 100。状态冲突返回 409。
+servers:
+- url: /api/v1
+  description: 与网站同源的应用服务
+tags:
+- name: 账号与权限
+  description: 公开注册只创建顾客。登录签发令牌，注销时撤销，拦截器校验角色和资源归属。
+- name: 门店管理
+  description: 展示门店，维护营业状态、起送价和配送费。关店后停止接收新订单，已有订单继续履约。
+- name: 菜品与库存
+  description: 按店维护分类、单价、库存和上下架状态。软删除后保留历史明细。
+- name: 购物车
+  description: 按顾客和门店隔离购物车，设置菜品数量，结算后只移除本次选中的行。
+- name: 订单与配送
+  description: 生成订单，约束接单、拒单、备餐、配送、送达和确认收餐的操作顺序。
+- name: 支付与退款
+  description: 按应付额模拟付款，拒单时原额模拟退款。每单最多一笔成功付款和一笔退款。
+- name: 客户与日志
+  description: 管理顾客账号的启停。记录登录顾客浏览的菜品以及付款成功的菜品明细。
+- name: 销售统计
+  description: 按完成时间汇总订单数、菜品份数、餐费、配送费和实收，按日和菜品分组。
+paths:
+  /auth/register:
+    post:
+      tags:
+      - 账号与权限
+      summary: 顾客注册
+      operationId: register
+      description: 公开访问。邮箱规范化后唯一。只创建 CUSTOMER，不接受角色字段。重复邮箱返回 409。
+      security: []
+      x-role: 公开
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Credentials'
+      responses:
+        '201':
+          description: 顾客资料
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '409':
+          $ref: '#/components/responses/Error409'
+  /auth/login:
+    post:
+      tags:
+      - 账号与权限
+      summary: 登录
+      operationId: login
+      description: 公开访问。凭证错误返回 401，禁用账号返回 403。
+      security: []
+      x-role: 公开
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Credentials'
+      responses:
+        '200':
+          description: 令牌和用户资料
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+  /auth/me:
+    get:
+      tags:
+      - 账号与权限
+      summary: 当前账号
+      operationId: getMe
+      description: 任意已登录角色。
+      security:
+      - bearerAuth: []
+      x-role: 登录
+      responses:
+        '200':
+          description: 角色和所属门店
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+  /auth/logout:
+    post:
+      tags:
+      - 账号与权限
+      summary: 注销登录
+      operationId: logout
+      description: 任意已登录角色。使本次登录的访问令牌立即失效。
+      security:
+      - bearerAuth: []
+      x-role: 登录
+      responses:
+        '204':
+          description: 撤销会话
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+  /stores:
+    get:
+      tags:
+      - 门店管理
+      summary: 搜索门店
+      operationId: listStores
+      description: 公开访问。
+      security: []
+      x-role: 公开
+      parameters:
+      - name: q
+        in: query
+        description: 搜索关键词
+        required: false
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 80
+      - name: isOpen
+        in: query
+        description: 是否营业
+        required: false
+        schema:
+          type: boolean
+      - name: page
+        in: query
+        description: 页码
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          default: 1
+      - name: size
+        in: query
+        description: 每页条数
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 100
+          default: 20
+      responses:
+        '200':
+          description: 门店列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StorePage'
+        '400':
+          $ref: '#/components/responses/Error400'
+  /stores/{id}:
+    get:
+      tags:
+      - 门店管理
+      summary: 查看门店
+      operationId: getStore
+      description: 公开访问。
+      security: []
+      x-role: 公开
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          description: 起送价和配送费等
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Store'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '404':
+          $ref: '#/components/responses/Error404'
+  /stores/{storeId}/dishes:
+    get:
+      tags:
+      - 菜品与库存
+      summary: 浏览菜单
+      operationId: listDishes
+      description: 公开访问。展示该店已上架且未删除的菜品，库存为零时标为售罄。
+      security: []
+      x-role: 公开
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: q
+        in: query
+        description: 搜索关键词
+        required: false
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 80
+      - name: category
+        in: query
+        description: 菜品分类
+        required: false
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 40
+      - name: page
+        in: query
+        description: 页码
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          default: 1
+      - name: size
+        in: query
+        description: 每页条数
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 100
+          default: 20
+      responses:
+        '200':
+          description: 上架菜品页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DishPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '404':
+          $ref: '#/components/responses/Error404'
+  /dishes/{id}:
+    get:
+      tags:
+      - 菜品与库存
+      summary: 查看菜品
+      operationId: getDish
+      description: 公开访问。只返回未删除的上架菜品。成功访问并携带有效顾客令牌时记录一次 VIEW。
+      security:
+      - {}
+      - bearerAuth: []
+      x-role: 公开
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          description: 菜品详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dish'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+  /carts/{storeId}:
+    get:
+      tags:
+      - 购物车
+      summary: 查看本店购物车
+      operationId: getCart
+      description: 须以顾客身份访问，仅限本人资源。保留失效行并标记不可结算，金额预览仅汇总可结算行。
+      security:
+      - bearerAuth: []
+      x-role: 顾客
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          description: 菜品行、餐费和运费
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cart'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+  /carts/{storeId}/items/{dishId}:
+    put:
+      tags:
+      - 购物车
+      summary: 加入或改量
+      operationId: setCartItem
+      description: 须以顾客身份访问，仅限本人资源。核对菜品归属、上架状态和库存。按目标数量覆盖，重试不累加。跨店商品或缺货返回 409。
+      security:
+      - bearerAuth: []
+      x-role: 顾客
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: dishId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Quantity'
+      responses:
+        '200':
+          description: 更新后的购物车行
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartLine'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+    delete:
+      tags:
+      - 购物车
+      summary: 移除菜品
+      operationId: removeCartItem
+      description: 须以顾客身份访问，仅限本人资源。只移除本人购物车行，已移除时仍返回 204。
+      security:
+      - bearerAuth: []
+      x-role: 顾客
+      parameters:
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: dishId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '204':
+          description: 移除成功
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+  /orders:
+    post:
+      tags:
+      - 订单与配送
+      summary: 提交订单
+      operationId: placeOrder
+      description: 须以顾客身份访问，仅限本人资源。请求头 Idempotency-Key 必填。同店结算，菜品不得重复。核对购物车数量和展示价，按数据库现价与配送费计价。首次成功 201，同一顾客和键且请求相同返回
+        200 和原订单，不重复扣库存。不同请求复用同一键返回 409。
+      security:
+      - bearerAuth: []
+      x-role: 顾客
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: 一次结算使用一个唯一键，网络重试沿用原值。
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 64
+        example: checkout-7-001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Checkout'
+            example:
+              storeId: 7
+              items:
+              - dishId: 42
+                quantity: 2
+                priceFen: 1800
+              deliveryFeeFen: 200
+              shipping:
+                recipient: 顾客甲
+                phone: '13800000000'
+                address: 示例路 8 号东门取餐点
+              note: 少辣
+      responses:
+        '201':
+          description: 待付款订单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '200':
+          description: 同一请求重试，返回已有订单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+    get:
+      tags:
+      - 订单与配送
+      summary: 我的订单
+      operationId: listOrders
+      description: 须以顾客身份访问，仅限本人资源。按下单时间倒序，包含历史、已取消及已退款订单。
+      security:
+      - bearerAuth: []
+      x-role: 顾客
+      parameters:
+      - name: state
+        in: query
+        description: 订单状态
+        required: false
+        schema:
+          type: string
+          enum:
+          - PENDING_PAYMENT
+          - PAID
+          - PREPARING
+          - DELIVERING
+          - DELIVERED
+          - COMPLETED
+          - CANCELLED
+          - REFUNDED
+      - name: page
+        in: query
+        description: 页码
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          default: 1
+      - name: size
+        in: query
+        description: 每页条数
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 100
+          default: 20
+      responses:
+        '200':
+          description: 本人历史订单页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+  /orders/{id}:
+    get:
+      tags:
+      - 订单与配送
+      summary: 跟踪订单
+      operationId: getOrder
+      description: 须以顾客身份访问，仅限本人资源。查询他人订单与查询不存在的订单均返回 404。
+      security:
+      - bearerAuth: []
+      x-role: 顾客
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          description: 明细和配送进度
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+  /orders/{id}/pay:
+    post:
+      tags:
+      - 支付与退款
+      summary: 模拟付款
+      operationId: payOrder
+      description: 须以顾客身份访问，仅限本人资源。仅限本人未过期的待付款订单。应付金额取自订单，重试成功付款返回同一流水，模拟失败返回 503 并保持待付款。无真实资金转移。
+      security:
+      - bearerAuth: []
+      x-role: 顾客
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          description: 付款流水
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /orders/{id}/cancel:
+    post:
+      tags:
+      - 订单与配送
+      summary: 取消订单
+      operationId: cancelOrder
+      description: 须以顾客身份访问，仅限本人资源。仅限待付款订单。关闭和释放库存同事务，重复取消不重复回补。相同操作和参数在目标状态重试返回当前订单。其余非法状态转换返回 409。
+      security:
+      - bearerAuth: []
+      x-role: 顾客
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          description: 已取消订单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+  /orders/{id}/confirm:
+    post:
+      tags:
+      - 订单与配送
+      summary: 确认收餐
+      operationId: confirmReceipt
+      description: 须以顾客身份访问，仅限本人资源。仅已送达订单可确认，同时生成收餐确认邮件任务。相同操作和参数在目标状态重试返回当前订单。其余非法状态转换返回 409。
+      security:
+      - bearerAuth: []
+      x-role: 顾客
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          description: 已完成订单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+  /merchant/store:
+    get:
+      tags:
+      - 门店管理
+      summary: 查看本店
+      operationId: getOwnStore
+      description: 须以商家身份访问，仅限本店资源。
+      security:
+      - bearerAuth: []
+      x-role: 商家
+      responses:
+        '200':
+          description: 门店设置
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Store'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+    patch:
+      tags:
+      - 门店管理
+      summary: 修改营业设置
+      operationId: editStore
+      description: 须以商家身份访问，仅限本店资源。可更改店名、营业状态、起送价或配送费。需提交版本及至少一项变更，版本过期返回 409。
+      security:
+      - bearerAuth: []
+      x-role: 商家
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EditStore'
+      responses:
+        '200':
+          description: 最新门店设置
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Store'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+  /merchant/dishes:
+    get:
+      tags:
+      - 菜品与库存
+      summary: 管理菜单
+      operationId: listOwnDishes
+      description: 须以商家身份访问，仅限本店资源。返回本店上架和下架的菜品，排除已软删除的记录。
+      security:
+      - bearerAuth: []
+      x-role: 商家
+      parameters:
+      - name: q
+        in: query
+        description: 搜索关键词
+        required: false
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 80
+      - name: category
+        in: query
+        description: 菜品分类
+        required: false
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 40
+      - name: status
+        in: query
+        description: 上架状态
+        required: false
+        schema:
+          type: string
+          enum:
+          - ON_SALE
+          - OFF_SALE
+      - name: page
+        in: query
+        description: 页码
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          default: 1
+      - name: size
+        in: query
+        description: 每页条数
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 100
+          default: 20
+      responses:
+        '200':
+          description: 本店菜品页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DishPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+    post:
+      tags:
+      - 菜品与库存
+      summary: 新增菜品
+      operationId: createDish
+      description: 须以商家身份访问，仅限本店资源。从登录身份确定所属门店。
+      security:
+      - bearerAuth: []
+      x-role: 商家
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewDish'
+      responses:
+        '201':
+          description: 新菜品
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dish'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+  /merchant/dishes/{id}:
+    patch:
+      tags:
+      - 菜品与库存
+      summary: 编辑或上下架
+      operationId: updateDish
+      description: 须以商家身份访问，仅限本店资源。提交版本和至少一个变更字段。库存或资料变化使版本递增，版本过期返回 409。
+      security:
+      - bearerAuth: []
+      x-role: 商家
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EditDish'
+      responses:
+        '200':
+          description: 最新菜品
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dish'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+    delete:
+      tags:
+      - 菜品与库存
+      summary: 删除菜品
+      operationId: deleteDish
+      description: 须以商家身份访问，仅限本店资源。禁止之后的新结算，保留历史快照。已提交的订单按原明细履约。
+      security:
+      - bearerAuth: []
+      x-role: 商家
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '204':
+          description: 软删除成功
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+  /merchant/orders:
+    get:
+      tags:
+      - 订单与配送
+      summary: 检索本店订单
+      operationId: listOwnOrders
+      description: 须以商家身份访问，仅限本店资源。限定当前商家所属门店，按创建时间倒序。
+      security:
+      - bearerAuth: []
+      x-role: 商家
+      parameters:
+      - name: orderNo
+        in: query
+        description: 订单号
+        required: false
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 40
+      - name: state
+        in: query
+        description: 订单状态
+        required: false
+        schema:
+          type: string
+          enum:
+          - PENDING_PAYMENT
+          - PAID
+          - PREPARING
+          - DELIVERING
+          - DELIVERED
+          - COMPLETED
+          - CANCELLED
+          - REFUNDED
+      - name: page
+        in: query
+        description: 页码
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          default: 1
+      - name: size
+        in: query
+        description: 每页条数
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 100
+          default: 20
+      responses:
+        '200':
+          description: 本店订单页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+  /merchant/orders/{id}:
+    get:
+      tags:
+      - 订单与配送
+      summary: 查看订单
+      operationId: getOwnOrder
+      description: 须以商家身份访问，仅限本店资源。
+      security:
+      - bearerAuth: []
+      x-role: 商家
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          description: 餐品、地址和进度
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+  /merchant/orders/{id}/accept:
+    post:
+      tags:
+      - 订单与配送
+      summary: 接单备餐
+      operationId: acceptOrder
+      description: 须以商家身份访问，仅限本店资源。只允许已付款且待接单的本店订单。与拒单互斥。相同操作和参数在目标状态重试返回当前订单。其余非法状态转换返回 409。
+      security:
+      - bearerAuth: []
+      x-role: 商家
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          description: 备餐中订单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+  /merchant/orders/{id}/reject:
+    post:
+      tags:
+      - 订单与配送
+      summary: 拒单退款
+      operationId: rejectOrder
+      description: 须以商家身份访问，仅限本店资源。只允许已付款待接单的本店订单，原额模拟退款，回补库存，创建退款邮件任务。相同操作和参数在目标状态重试返回当前订单。其余非法状态转换返回
+        409。
+      security:
+      - bearerAuth: []
+      x-role: 商家
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reject'
+      responses:
+        '200':
+          description: 已退款订单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+  /merchant/orders/{id}/dispatch:
+    post:
+      tags:
+      - 订单与配送
+      summary: 开始配送
+      operationId: dispatchOrder
+      description: 须以商家身份访问，仅限本店资源。商家备好餐后登记配送信息，创建配送通知邮件任务。相同操作和参数在目标状态重试返回当前订单。其余非法状态转换返回 409。
+      security:
+      - bearerAuth: []
+      x-role: 商家
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Delivery'
+      responses:
+        '200':
+          description: 配送中订单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+  /merchant/orders/{id}/deliver:
+    post:
+      tags:
+      - 订单与配送
+      summary: 登记送达
+      operationId: markDelivered
+      description: 须以商家身份访问，仅限本店资源。仅限配送中订单，由商家登记送达时间，等待顾客确认。相同操作和参数在目标状态重试返回当前订单。其余非法状态转换返回 409。
+      security:
+      - bearerAuth: []
+      x-role: 商家
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          description: 待确认收餐订单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+  /admin/customers:
+    get:
+      tags:
+      - 客户与日志
+      summary: 查询客户
+      operationId: listCustomers
+      description: 仅平台管理员可访问。只返回顾客账号，不含密码摘要或令牌。
+      security:
+      - bearerAuth: []
+      x-role: 管理员
+      parameters:
+      - name: q
+        in: query
+        description: 搜索关键词
+        required: false
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 80
+      - name: enabled
+        in: query
+        description: 是否启用
+        required: false
+        schema:
+          type: boolean
+      - name: page
+        in: query
+        description: 页码
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          default: 1
+      - name: size
+        in: query
+        description: 每页条数
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 100
+          default: 20
+      responses:
+        '200':
+          description: 顾客账号页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+  /admin/customers/{id}:
+    patch:
+      tags:
+      - 客户与日志
+      summary: 启用或禁用
+      operationId: setCustomerEnabled
+      description: 仅平台管理员可访问。只更新 CUSTOMER，禁用时立即撤销该账号全部会话。
+      security:
+      - bearerAuth: []
+      x-role: 管理员
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetEnabled'
+      responses:
+        '200':
+          description: 顾客资料
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+  /admin/customers/{id}/activities:
+    get:
+      tags:
+      - 客户与日志
+      summary: 查询客户日志
+      operationId: listActivities
+      description: 仅平台管理员可访问。可按 VIEW 或 PURCHASE 筛选，可省略日期边界。两端均指定时 from 必须早于 to。
+      security:
+      - bearerAuth: []
+      x-role: 管理员
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: type
+        in: query
+        description: 行为类型
+        required: false
+        schema:
+          type: string
+          enum:
+          - VIEW
+          - PURCHASE
+      - name: from
+        in: query
+        description: 开始日，含当日，按上海时区
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        description: 截止日，不含当日，按上海时区
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: page
+        in: query
+        description: 页码
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          default: 1
+      - name: size
+        in: query
+        description: 每页条数
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 100
+          default: 20
+      responses:
+        '200':
+          description: 浏览、购买日志页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActivityPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+  /merchant/reports/sales:
+    get:
+      tags:
+      - 销售统计
+      summary: 本店报表
+      operationId: storeSales
+      description: 须以商家身份访问，仅限本店资源。按上海时区完成日取左闭右开区间 [from, to)，跨度 1 至 366 天。按已完成订单汇总实收和笔数，按订单行统计份数与餐费。门店取自登录身份。
+      security:
+      - bearerAuth: []
+      x-role: 商家
+      parameters:
+      - name: from
+        in: query
+        description: 开始日，含当日，按上海时区
+        required: true
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        description: 截止日，不含当日，按上海时区
+        required: true
+        schema:
+          type: string
+          format: date
+      responses:
+        '200':
+          description: 本店销售报表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SalesReport'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+  /admin/reports/sales:
+    get:
+      tags:
+      - 销售统计
+      summary: 平台报表
+      operationId: platformSales
+      description: 仅平台管理员可访问。按上海时区完成日取左闭右开区间 [from, to)，跨度 1 至 366 天。按已完成订单汇总实收和笔数，按订单行统计份数与餐费。省略 storeId
+        时汇总全平台。
+      security:
+      - bearerAuth: []
+      x-role: 管理员
+      parameters:
+      - name: from
+        in: query
+        description: 开始日，含当日，按上海时区
+        required: true
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        description: 截止日，不含当日，按上海时区
+        required: true
+        schema:
+          type: string
+          format: date
+      - name: storeId
+        in: query
+        description: 指定门店，省略时汇总全部门店
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          description: 平台或单店报表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SalesReport'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+  /health:
+    get:
+      summary: 应用及数据库健康检查
+      responses:
+        '200':
+          description: 数据库可达且应用就绪，返回 status=UP
+  /admin/mail-tasks:
+    get:
+      summary: 管理员查询邮件队列
+      security:
+      - bearerAuth: []
+      parameters:
+      - in: query
+        name: page
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - in: query
+        name: size
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      responses:
+        '200':
+          description: 返回 mode 和 tasks。tasks 包含 items、total、page、size，任务状态为 PENDING、SENDING、SENT 或 FAILED。
+        '403':
+          $ref: '#/components/responses/Error403'
+  /admin/mail-tasks/{id}/retry:
+    post:
+      summary: 管理员重新排队失败邮件
+      security:
+      - bearerAuth: []
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: attempts 重置，状态变为 PENDING
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: '登录返回的不透明访问令牌。请求头为 Authorization: Bearer <token>。'
+  schemas:
+    Credentials:
+      type: object
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 64
+          writeOnly: true
+      required:
+      - email
+      - password
+    User:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        role:
+          type: string
+          enum:
+          - CUSTOMER
+          - MERCHANT
+          - ADMIN
+        enabled:
+          type: boolean
+        storeId:
+          type: integer
+          format: int64
+          minimum: 1
+      description: 仅商家账号返回 storeId。
+      required:
+      - id
+      - email
+      - role
+      - enabled
+    Session:
+      type: object
+      additionalProperties: false
+      properties:
+        accessToken:
+          type: string
+          minLength: 1
+        expiresAt:
+          type: string
+          format: date-time
+        user:
+          $ref: '#/components/schemas/User'
+      required:
+      - accessToken
+      - expiresAt
+      - user
+    SetEnabled:
+      type: object
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+      required:
+      - enabled
+    Store:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+        isOpen:
+          type: boolean
+        minOrderFen:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 人民币分
+        deliveryFeeFen:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 人民币分
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+      required:
+      - id
+      - name
+      - isOpen
+      - minOrderFen
+      - deliveryFeeFen
+      - version
+    EditStore:
+      type: object
+      additionalProperties: false
+      properties:
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+        isOpen:
+          type: boolean
+        minOrderFen:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 人民币分
+        deliveryFeeFen:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 人民币分
+      minProperties: 2
+      required:
+      - version
+    Dish:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        storeId:
+          type: integer
+          format: int64
+          minimum: 1
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        category:
+          type: string
+          minLength: 1
+          maxLength: 40
+        priceFen:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 每份单价，人民币分
+        stock:
+          type: integer
+          format: int64
+          minimum: 0
+        status:
+          type: string
+          enum:
+          - ON_SALE
+          - OFF_SALE
+        description:
+          type: string
+          maxLength: 500
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+      required:
+      - id
+      - storeId
+      - name
+      - category
+      - priceFen
+      - stock
+      - status
+      - version
+    NewDish:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        category:
+          type: string
+          minLength: 1
+          maxLength: 40
+        priceFen:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 每份单价，人民币分
+        stock:
+          type: integer
+          format: int64
+          minimum: 0
+        status:
+          type: string
+          enum:
+          - ON_SALE
+          - OFF_SALE
+        description:
+          type: string
+          maxLength: 500
+      required:
+      - name
+      - category
+      - priceFen
+      - stock
+      - status
+    EditDish:
+      type: object
+      additionalProperties: false
+      properties:
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        category:
+          type: string
+          minLength: 1
+          maxLength: 40
+        priceFen:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 每份单价，人民币分
+        stock:
+          type: integer
+          format: int64
+          minimum: 0
+        status:
+          type: string
+          enum:
+          - ON_SALE
+          - OFF_SALE
+        description:
+          type: string
+          maxLength: 500
+      minProperties: 2
+      required:
+      - version
+    Quantity:
+      type: object
+      additionalProperties: false
+      properties:
+        quantity:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 99
+      required:
+      - quantity
+    CartLine:
+      type: object
+      additionalProperties: false
+      properties:
+        dishId:
+          type: integer
+          format: int64
+          minimum: 1
+        quantity:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 99
+        priceFen:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 人民币分
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        available:
+          type: boolean
+      description: priceFen 为当前单价。变更数量不直接预扣库存。
+      required:
+      - dishId
+      - quantity
+      - priceFen
+      - name
+      - available
+    Cart:
+      type: object
+      additionalProperties: false
+      properties:
+        storeId:
+          type: integer
+          format: int64
+          minimum: 1
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CartLine'
+        subtotalFen:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 人民币分
+        minOrderFen:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 人民币分
+        deliveryFeeFen:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 人民币分
+      description: subtotalFen 为可结算行的餐费之和，配送费不计入起送门槛。
+      required:
+      - storeId
+      - items
+      - subtotalFen
+      - minOrderFen
+      - deliveryFeeFen
+    SelectedLine:
+      type: object
+      additionalProperties: false
+      properties:
+        dishId:
+          type: integer
+          format: int64
+          minimum: 1
+        quantity:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 99
+        priceFen:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 人民币分
+      description: priceFen 只用于比对用户看到的单价，数据库现价是计价依据。
+      required:
+      - dishId
+      - quantity
+      - priceFen
+    Shipping:
+      type: object
+      additionalProperties: false
+      properties:
+        recipient:
+          type: string
+          minLength: 1
+          maxLength: 40
+        phone:
+          type: string
+          pattern: ^[0-9+() -]{6,24}$
+          description: 联系电话
+        address:
+          type: string
+          minLength: 1
+          maxLength: 200
+      required:
+      - recipient
+      - phone
+      - address
+    Checkout:
+      type: object
+      additionalProperties: false
+      properties:
+        storeId:
+          type: integer
+          format: int64
+          minimum: 1
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SelectedLine'
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+        deliveryFeeFen:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 人民币分
+        shipping:
+          $ref: '#/components/schemas/Shipping'
+        note:
+          type: string
+          maxLength: 200
+      description: 单店选中行，dishId 不能重复。配送费用于核对。用户和订单总价由服务端确定。
+      required:
+      - storeId
+      - items
+      - deliveryFeeFen
+      - shipping
+    Reject:
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 200
+      required:
+      - reason
+    Delivery:
+      type: object
+      additionalProperties: false
+      properties:
+        courierName:
+          type: string
+          minLength: 1
+          maxLength: 40
+        courierPhone:
+          type: string
+          pattern: ^[0-9+() -]{6,24}$
+          description: 联系电话
+      required:
+      - courierName
+      - courierPhone
+    OrderLine:
+      type: object
+      additionalProperties: false
+      properties:
+        dishId:
+          type: integer
+          format: int64
+          minimum: 1
+        quantity:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 99
+        priceFen:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 人民币分
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+      description: 下单时的菜名与单价快照。
+      required:
+      - dishId
+      - quantity
+      - priceFen
+      - name
+    OrderEvent:
+      type: object
+      additionalProperties: false
+      properties:
+        state:
+          type: string
+          enum:
+          - PENDING_PAYMENT
+          - PAID
+          - PREPARING
+          - DELIVERING
+          - DELIVERED
+          - COMPLETED
+          - CANCELLED
+          - REFUNDED
+        at:
+          type: string
+          format: date-time
+        actor:
+          type: string
+          enum:
+          - CUSTOMER
+          - MERCHANT
+          - SYSTEM
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 200
+      required:
+      - state
+      - at
+      - actor
+    OrderBrief:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        orderNo:
+          type: string
+          minLength: 1
+          maxLength: 40
+        storeId:
+          type: integer
+          format: int64
+          minimum: 1
+        storeName:
+          type: string
+          minLength: 1
+          maxLength: 60
+        state:
+          type: string
+          enum:
+          - PENDING_PAYMENT
+          - PAID
+          - PREPARING
+          - DELIVERING
+          - DELIVERED
+          - COMPLETED
+          - CANCELLED
+          - REFUNDED
+        subtotalFen:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 人民币分
+        deliveryFeeFen:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 人民币分
+        totalFen:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 人民币分
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - orderNo
+      - storeId
+      - storeName
+      - state
+      - subtotalFen
+      - deliveryFeeFen
+      - totalFen
+      - createdAt
+      - expiresAt
+    Order:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        orderNo:
+          type: string
+          minLength: 1
+          maxLength: 40
+        storeId:
+          type: integer
+          format: int64
+          minimum: 1
+        storeName:
+          type: string
+          minLength: 1
+          maxLength: 60
+        state:
+          type: string
+          enum:
+          - PENDING_PAYMENT
+          - PAID
+          - PREPARING
+          - DELIVERING
+          - DELIVERED
+          - COMPLETED
+          - CANCELLED
+          - REFUNDED
+        subtotalFen:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 人民币分
+        deliveryFeeFen:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 人民币分
+        totalFen:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 人民币分
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderLine'
+        shipping:
+          $ref: '#/components/schemas/Shipping'
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderEvent'
+        note:
+          type: string
+          maxLength: 200
+        delivery:
+          $ref: '#/components/schemas/Delivery'
+        rejectReason:
+          type: string
+          minLength: 1
+          maxLength: 200
+        paidAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+        payments:
+          type: array
+          items:
+            $ref: '#/components/schemas/Payment'
+      description: 状态依次为待付款、待接单、备餐中、配送中、已送达、已完成。取消和拒单退款为独立终态。events 按时间升序，payments 含已成功的收退款流水，未付款时为空数组。
+      required:
+      - id
+      - orderNo
+      - storeId
+      - storeName
+      - state
+      - subtotalFen
+      - deliveryFeeFen
+      - totalFen
+      - createdAt
+      - expiresAt
+      - items
+      - shipping
+      - events
+      - payments
+    Payment:
+      type: object
+      additionalProperties: false
+      properties:
+        orderId:
+          type: integer
+          format: int64
+          minimum: 1
+        paymentNo:
+          type: string
+          minLength: 1
+          maxLength: 50
+        kind:
+          type: string
+          enum:
+          - PAY
+          - REFUND
+        amountFen:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 人民币分
+        succeededAt:
+          type: string
+          format: date-time
+      description: 站内模拟流水，无真实资金转移。
+      required:
+      - orderId
+      - paymentNo
+      - kind
+      - amountFen
+      - succeededAt
+    Activity:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        customerId:
+          type: integer
+          format: int64
+          minimum: 1
+        type:
+          type: string
+          enum:
+          - VIEW
+          - PURCHASE
+        dishId:
+          type: integer
+          format: int64
+          minimum: 1
+        orderId:
+          type: integer
+          format: int64
+          minimum: 1
+        quantity:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 99
+        at:
+          type: string
+          format: date-time
+      description: PURCHASE 返回 orderId 和 quantity。VIEW 只记录被查看的菜品。
+      required:
+      - id
+      - customerId
+      - type
+      - dishId
+      - at
+    SalesTotals:
+      type: object
+      additionalProperties: false
+      properties:
+        orderCount:
+          type: integer
+          format: int64
+          minimum: 0
+        portions:
+          type: integer
+          format: int64
+          minimum: 0
+        dishSalesFen:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 人民币分
+        deliveryFeeFen:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 人民币分
+        totalFen:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 人民币分
+      required:
+      - orderCount
+      - portions
+      - dishSalesFen
+      - deliveryFeeFen
+      - totalFen
+    DailySales:
+      type: object
+      additionalProperties: false
+      properties:
+        date:
+          type: string
+          format: date
+        orderCount:
+          type: integer
+          format: int64
+          minimum: 0
+        portions:
+          type: integer
+          format: int64
+          minimum: 0
+        dishSalesFen:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 人民币分
+        deliveryFeeFen:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 人民币分
+        totalFen:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 人民币分
+      required:
+      - date
+      - orderCount
+      - portions
+      - dishSalesFen
+      - deliveryFeeFen
+      - totalFen
+    DishSales:
+      type: object
+      additionalProperties: false
+      properties:
+        storeId:
+          type: integer
+          format: int64
+          minimum: 1
+        dishId:
+          type: integer
+          format: int64
+          minimum: 1
+        dishName:
+          type: string
+          minLength: 1
+          maxLength: 80
+        portions:
+          type: integer
+          format: int64
+          minimum: 0
+        dishSalesFen:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 人民币分
+      required:
+      - storeId
+      - dishId
+      - dishName
+      - portions
+      - dishSalesFen
+    SalesReport:
+      type: object
+      additionalProperties: false
+      properties:
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        totals:
+          $ref: '#/components/schemas/SalesTotals'
+        daily:
+          type: array
+          items:
+            $ref: '#/components/schemas/DailySales'
+        byDish:
+          type: array
+          items:
+            $ref: '#/components/schemas/DishSales'
+      description: 仅计已完成订单。按完成日汇总，空区间金额为零，无销量的日期补零。菜品维度不分摊配送费。
+      required:
+      - from
+      - to
+      - totals
+      - daily
+      - byDish
+    Error:
+      type: object
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 60
+        message:
+          type: string
+          minLength: 1
+          maxLength: 200
+        requestId:
+          type: string
+          minLength: 1
+          maxLength: 64
+      required:
+      - code
+      - message
+      - requestId
+    StorePage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Store'
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+        page:
+          type: integer
+          format: int64
+          minimum: 1
+          default: 1
+        size:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 100
+          default: 20
+      required:
+      - items
+      - total
+      - page
+      - size
+    DishPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Dish'
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+        page:
+          type: integer
+          format: int64
+          minimum: 1
+          default: 1
+        size:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 100
+          default: 20
+      required:
+      - items
+      - total
+      - page
+      - size
+    OrderPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderBrief'
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+        page:
+          type: integer
+          format: int64
+          minimum: 1
+          default: 1
+        size:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 100
+          default: 20
+      required:
+      - items
+      - total
+      - page
+      - size
+    UserPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/User'
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+        page:
+          type: integer
+          format: int64
+          minimum: 1
+          default: 1
+        size:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 100
+          default: 20
+      required:
+      - items
+      - total
+      - page
+      - size
+    ActivityPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Activity'
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+        page:
+          type: integer
+          format: int64
+          minimum: 1
+          default: 1
+        size:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 100
+          default: 20
+      required:
+      - items
+      - total
+      - page
+      - size
+  responses:
+    Error400:
+      description: 参数缺失或格式错误
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: INVALID_ARGUMENT
+            message: 参数缺失或格式错误
+            requestId: req-demo-001
+    Error401:
+      description: 令牌无效、已过期或凭证错误
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: UNAUTHORIZED
+            message: 令牌无效、已过期或凭证错误
+            requestId: req-demo-001
+    Error403:
+      description: 角色无权访问或账号已禁用
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: FORBIDDEN
+            message: 角色无权访问或账号已禁用
+            requestId: req-demo-001
+    Error404:
+      description: 资源不存在或不属于本人、本店
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: NOT_FOUND
+            message: 资源不存在或不属于本人、本店
+            requestId: req-demo-001
+    Error409:
+      description: 业务条件不满足、版本冲突或非法状态转换
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: STATE_CONFLICT
+            message: 业务条件不满足、版本冲突或非法状态转换
+            requestId: req-demo-001
+    Error503:
+      description: 模拟支付暂时失败，订单状态保持不变
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: PAYMENT_FAILED
+            message: 模拟支付暂时失败，订单状态保持不变
+            requestId: req-demo-001

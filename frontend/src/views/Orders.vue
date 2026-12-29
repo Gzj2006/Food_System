@@ -86,7 +86,7 @@ async function change(action) {
               <button class="primary-button" :disabled="busy" @click="change('pay')">模拟付款 {{ yuan(data.totalFen) }}</button>
             </div>
           </template>
-          <small v-for="payment in data.payments" :key="payment.paymentNo">模拟付款流水 {{ payment.paymentNo }}</small>
+          <small v-for="payment in data.payments" :key="payment.paymentNo">{{ payment.kind === 'REFUND' ? '模拟退款' : '模拟付款' }} {{ yuan(payment.amountFen) }} · 流水 {{ payment.paymentNo }}</small>
           <button v-if="data.state === 'DELIVERED'" class="primary-button" :disabled="busy" @click="change('confirm')">确认已收到餐品</button>
         </article>
         <article class="order-card">

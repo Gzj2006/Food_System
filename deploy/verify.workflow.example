@@ -1,0 +1,51 @@
+name: 外卖系统构建验证
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: waimai_test
+          MYSQL_ROOT_PASSWORD: ci-test-only
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pci-test-only"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    env:
+      WAIMAI_DB_URL: jdbc:mysql://127.0.0.1:3306/waimai_test?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true
+      WAIMAI_DB_USER: root
+      WAIMAI_DB_PASSWORD: ci-test-only
+      WAIMAI_JOBS_ENABLED: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: 后端集成测试
+        run: bash mvnw --batch-mode verify
+      - name: 前端生产构建
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+      - name: 部署脚本语法
+        run: |
+          bash -n deploy/install.sh
+          bash -n deploy/backup.sh
